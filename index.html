@@ -320,7 +320,7 @@
       </div>
       <div class="table-scroll" id="movementTableWrap">
         <table>
-          <thead><tr><th>Fecha y hora</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Nota</th></tr></thead>
+          <thead><tr><th>Fecha y hora</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Nota</th><th id="movementAuthorizedByHead" hidden>Autorizó</th></tr></thead>
           <tbody id="movementRows"></tbody>
         </table>
       </div>
@@ -334,7 +334,7 @@
     <section class="panel" id="usersView" hidden aria-labelledby="usersTitle">
       <div class="panel-head">
         <div><h2 class="panel-title" id="usersTitle">Usuarios y permisos</h2><p class="panel-subtitle">Crea usuarios y selecciona qué apartados puede consultar cada uno.</p></div>
-        <button class="button button-primary" id="addUserButton" type="button">Agregar usuario</button>
+        <div class="header-actions"><button class="button button-secondary" id="adminQrButton" type="button">Mi código QR</button><button class="button button-primary" id="addUserButton" type="button">Agregar usuario</button></div>
       </div>
       <div class="table-scroll">
         <table>
@@ -401,12 +401,40 @@
         <div class="form-field full" id="movementPiecesPerUnitField"><label for="movementPiecesPerUnit" id="movementPiecesPerUnitLabel">Piezas de cada rollo *</label><input class="field-control" id="movementPiecesPerUnit" type="text" inputmode="numeric" required placeholder="Ej. 12, 8, 24"><p class="field-hint">Escribe una cantidad de piezas por cada unidad que mueves, separada por comas.</p></div>
         <div class="form-field full" id="movementMaterialAmountsField" hidden><label for="movementMaterialAmounts" id="movementMaterialAmountsLabel">Contenido de cada unidad *</label><input class="field-control" id="movementMaterialAmounts" type="text" inputmode="decimal" placeholder="Ej. 12 o 12, 14"><p class="field-hint" id="movementMaterialAmountsHint">Una cantidad se aplica a todas las unidades; la segunda cantidad, si la escribes, será la excepción de la última.</p></div>
         <div class="form-field full" id="movementRollMetersField"><label for="movementRollMeters" id="movementRollMetersLabel">Metraje de los rollos entrantes (m) *</label><input class="field-control" id="movementRollMeters" type="text" inputmode="decimal" required placeholder="Ej. 50, 45.5, 38"><p class="field-hint">Escribe un metraje por rollo, separado por comas.</p></div>
+        <div class="form-field full"><label>Autorización con código QR</label><div class="dialog-actions" style="justify-content:flex-start;margin-top:0"><button class="button button-secondary" id="scanMovementQrButton" type="button">Escanear QR para autorizar</button><button class="button button-quiet" id="selectQrImageButton" type="button">Leer imagen QR</button></div><input id="qrImageInput" type="file" accept="image/*" capture="environment" hidden><p class="field-hint" id="movementQrStatus" role="status">También puedes autorizar con la clave de seguridad.</p></div>
         <div class="form-field full"><label for="movementPassword">Contraseña para confirmar el movimiento *</label><input class="field-control" id="movementPassword" type="password" maxlength="128" autocomplete="current-password" placeholder="Ingresa la contraseña de seguridad"><p class="field-hint" id="movementPasswordHint">La contraseña se solicitará al confirmar el movimiento.</p></div>
         <div class="form-field full"><label for="movementNote">Nota (opcional)</label><input class="field-control" id="movementNote" maxlength="80" placeholder="Ej. Orden de compra #123"></div>
       </div>
       <div class="form-error" id="movementError" role="alert"></div>
       <div class="dialog-actions"><button class="button button-secondary" type="button" data-close="movementDialog">Cancelar</button><button class="button button-primary" type="submit">Guardar movimiento</button></div>
     </form>
+  </dialog>
+  <dialog id="qrScannerDialog" aria-labelledby="qrScannerTitle">
+    <div class="dialog-head">
+      <div><h2 class="dialog-title" id="qrScannerTitle">Escanear autorización QR</h2><p class="dialog-copy">Enfoca el código personal del usuario que autoriza el movimiento.</p></div>
+      <button class="close-button" type="button" data-close="qrScannerDialog" aria-label="Cerrar">×</button>
+    </div>
+    <div class="dialog-form">
+      <video id="qrScannerVideo" autoplay playsinline style="display:block;width:100%;max-height:300px;border-radius:10px;background:#17231b;object-fit:cover"></video>
+      <p class="security-note" id="qrScannerStatus" role="status">Solicitando acceso a la cámara…</p>
+      <div id="qrScannerManual" hidden>
+        <div class="form-field"><label for="manualQrToken">Código leído por otro lector QR</label><input class="field-control" id="manualQrToken" maxlength="24" autocomplete="off" placeholder="INV-..."></div>
+        <div class="dialog-actions"><button class="button button-primary" id="verifyManualQrButton" type="button">Validar código</button></div>
+      </div>
+      <div class="dialog-actions"><button class="button button-secondary" type="button" data-close="qrScannerDialog">Cancelar</button></div>
+    </div>
+  </dialog>
+  <dialog id="userQrDialog" aria-labelledby="userQrTitle">
+    <div class="dialog-head">
+      <div><h2 class="dialog-title" id="userQrTitle">Código QR de autorización</h2><p class="dialog-copy" id="userQrCopy"></p></div>
+      <button class="close-button" type="button" data-close="userQrDialog" aria-label="Cerrar">×</button>
+    </div>
+    <div class="dialog-form" style="text-align:center">
+      <canvas id="userQrCanvas" width="290" height="290" style="width:min(290px,100%);height:auto;image-rendering:pixelated"></canvas>
+      <p class="security-note">Código alternativo: <code id="userQrTokenText"></code></p>
+      <p class="security-note">Este código permite autorizar movimientos a nombre de esta cuenta. Compártelo solo con quien deba autorizar movimientos.</p>
+      <div class="dialog-actions"><button class="button button-secondary" type="button" id="downloadUserQrButton">Descargar QR</button><button class="button button-primary" type="button" data-close="userQrDialog">Listo</button></div>
+    </div>
   </dialog>
   <dialog id="securityDialog" aria-labelledby="securityTitle">
     <div class="dialog-head">
@@ -471,6 +499,7 @@
       const USERS_KEY = "bodega-clara-users-v1";
       const SESSION_KEY = "bodega-clara-session-v1";
       const SECURITY_ITERATIONS = 180000;
+      const QR_TOKEN_PATTERN = /^INV-[A-Z2-7]{20}$/;
       const INVENTORY_VIEWS = ["overview", "entries", "exits", "investment"];
       const VIEW_LABELS = {
         overview: "Resumen",
@@ -493,6 +522,12 @@
       let selectedCatalogLine = null;
       let selectedCatalogSubline = null;
       let selectedCatalogColor = null;
+      let movementQrAuthorization = null;
+      let qrScannerStream = null;
+      let qrScannerTimer = null;
+      let qrScannerDetector = null;
+      let displayedQrName = "";
+      let displayedQrToken = "";
 
       function readAccount() {
         const stored = localStorage.getItem(ACCOUNT_KEY);
@@ -510,7 +545,8 @@
         if (!Array.isArray(users) || users.some(function (user) {
           return !user || typeof user.name !== "string" ||
             typeof user.salt !== "string" || typeof user.hash !== "string" ||
-            !Array.isArray(user.permissions);
+            !Array.isArray(user.permissions) ||
+            (user.qrToken !== undefined && !QR_TOKEN_PATTERN.test(user.qrToken));
         })) throw new Error("La lista de usuarios guardada no tiene un formato válido.");
         return users;
       }
@@ -547,6 +583,7 @@
           return '<tr><td><span class="product-name">' + escapeHtml(user.name) + '</span></td>' +
             '<td>' + (permissions.length ? permissions.map(function (view) { return escapeHtml(VIEW_LABELS[view]); }).join(", ") : "Sin apartados") + '</td>' +
             '<td><div class="row-actions">' +
+              '<button class="button button-quiet" type="button" data-user-action="qr" data-user="' + escapeHtml(user.name) + '">Mostrar QR</button>' +
               '<button class="button button-quiet" type="button" data-user-action="edit" data-user="' + escapeHtml(user.name) + '">Editar permisos</button>' +
               '<button class="button button-quiet button-danger" type="button" data-user-action="delete" data-user="' + escapeHtml(user.name) + '">Eliminar</button>' +
             '</div></td></tr>';
@@ -977,6 +1014,13 @@
 
       function updateMovementPasswordField() {
         const passwordInput = $("#movementPassword");
+        if (movementQrAuthorization) {
+          passwordInput.required = false;
+          passwordInput.minLength = 0;
+          $("#movementPasswordHint").textContent = "Autorización QR aceptada. El movimiento quedará registrado a nombre de " +
+            movementQrAuthorization.name + ".";
+          return;
+        }
         try {
           const configured = readSecuritySettings(SECURITY_KEY) !== null;
           passwordInput.required = configured;
@@ -1085,6 +1129,8 @@
 
       function renderMovementHistory(filterType) {
         const movementFilter = filterType || "all";
+        const showAuthorizer = isAdministrator();
+        $("#movementAuthorizedByHead").hidden = !showAuthorizer;
         const sortedMovements = movements.filter(function (movement) {
           return movementFilter === "all" || movement.type === movementFilter;
         }).sort(function (first, second) {
@@ -1130,6 +1176,13 @@
             '<td><span class="stock-number">' + Number(movement.quantity).toLocaleString("es") + '</span><span class="stock-unit">' + escapeHtml(movementUnit) + '</span>' +
               '<div class="product-category">' + escapeHtml(movementDetails) + '</div></td>' +
             '<td>' + (movement.note ? escapeHtml(movement.note) : "—") + '</td>' +
+            (showAuthorizer
+              ? '<td><span class="product-name">' + escapeHtml(movement.authorizedBy || movement.performedBy || "No registrado") +
+                '</span><div class="product-category">' +
+                (movement.authorizationMethod === "qr" ? "Código QR" :
+                  movement.authorizationMethod === "password" ? "Contraseña" : "Método anterior") +
+                '</div></td>'
+              : "") +
             '</tr>';
         }).join("");
       }
@@ -1301,6 +1354,372 @@
         }).join("");
       }
 
+      function createQrToken() {
+        const bytes = window.crypto.getRandomValues(new Uint8Array(12));
+        const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let bits = 0;
+        let buffer = 0;
+        let encoded = "";
+        bytes.forEach(function (byte) {
+          buffer = (buffer << 8) | byte;
+          bits += 8;
+          while (bits >= 5) {
+            encoded += alphabet[(buffer >>> (bits - 5)) & 31];
+            bits -= 5;
+          }
+        });
+        if (bits) encoded += alphabet[(buffer << (5 - bits)) & 31];
+        return "INV-" + encoded;
+      }
+
+      function qrMultiply(first, second) {
+        let result = 0;
+        while (second) {
+          if (second & 1) result ^= first;
+          second >>>= 1;
+          first <<= 1;
+          if (first & 0x100) first ^= 0x11d;
+        }
+        return result;
+      }
+
+      function encodeQrVersion1L(text) {
+        const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+        if (text.length > 25 || Array.from(text).some(function (character) { return alphabet.indexOf(character) === -1; })) {
+          throw new Error("El código de autorización no cabe en el formato QR local.");
+        }
+        const bits = [];
+        function appendBits(value, length) {
+          for (let index = length - 1; index >= 0; index -= 1) bits.push((value >>> index) & 1);
+        }
+        appendBits(2, 4);
+        appendBits(text.length, 9);
+        for (let index = 0; index < text.length; index += 2) {
+          const first = alphabet.indexOf(text[index]);
+          if (index + 1 < text.length) {
+            appendBits(first * 45 + alphabet.indexOf(text[index + 1]), 11);
+          } else {
+            appendBits(first, 6);
+          }
+        }
+        const dataBitCapacity = 19 * 8;
+        for (let count = 0; count < 4 && bits.length < dataBitCapacity; count += 1) bits.push(0);
+        while (bits.length % 8) bits.push(0);
+        const data = [];
+        for (let index = 0; index < bits.length; index += 8) {
+          let byte = 0;
+          for (let offset = 0; offset < 8; offset += 1) byte = (byte << 1) | bits[index + offset];
+          data.push(byte);
+        }
+        for (let pad = 0; data.length < 19; pad += 1) data.push(pad % 2 ? 0x11 : 0xec);
+
+        let generator = [1];
+        for (let root = 0; root < 7; root += 1) {
+          const next = new Array(generator.length + 1).fill(0);
+          generator.forEach(function (coefficient, index) {
+            next[index] ^= coefficient;
+            next[index + 1] ^= qrMultiply(coefficient, 1 << root);
+          });
+          generator = next;
+        }
+        const remainder = new Array(7).fill(0);
+        data.forEach(function (byte) {
+          const factor = byte ^ remainder.shift();
+          remainder.push(0);
+          for (let index = 0; index < 7; index += 1) remainder[index] ^= qrMultiply(generator[index + 1], factor);
+        });
+        const codewords = data.concat(remainder);
+        const size = 21;
+
+        function buildMatrix(mask) {
+          const matrix = Array.from({ length: size }, function () { return new Array(size).fill(false); });
+          const reserved = Array.from({ length: size }, function () { return new Array(size).fill(false); });
+          function setFunction(x, y, value) {
+            if (x >= 0 && x < size && y >= 0 && y < size) {
+              matrix[y][x] = value;
+              reserved[y][x] = true;
+            }
+          }
+          [[0, 0], [size - 7, 0], [0, size - 7]].forEach(function (position) {
+            for (let dy = -1; dy <= 7; dy += 1) {
+              for (let dx = -1; dx <= 7; dx += 1) {
+                const x = position[0] + dx;
+                const y = position[1] + dy;
+                const inside = dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6;
+                const dark = inside && (dx === 0 || dx === 6 || dy === 0 || dy === 6 ||
+                  (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4));
+                setFunction(x, y, dark);
+              }
+            }
+          });
+          for (let index = 8; index < size - 8; index += 1) {
+            setFunction(index, 6, index % 2 === 0);
+            setFunction(6, index, index % 2 === 0);
+          }
+
+          function setFormat() {
+            const formatData = (1 << 3) | mask;
+            let remainderValue = formatData;
+            for (let index = 0; index < 10; index += 1) {
+              remainderValue = (remainderValue << 1) ^ ((remainderValue >>> 9) * 0x537);
+            }
+            const formatBits = ((formatData << 10) | remainderValue) ^ 0x5412;
+            for (let index = 0; index <= 5; index += 1) setFunction(8, index, ((formatBits >>> index) & 1) !== 0);
+            setFunction(8, 7, ((formatBits >>> 6) & 1) !== 0);
+            setFunction(8, 8, ((formatBits >>> 7) & 1) !== 0);
+            setFunction(7, 8, ((formatBits >>> 8) & 1) !== 0);
+            for (let index = 9; index < 15; index += 1) {
+              setFunction(14 - index, 8, ((formatBits >>> index) & 1) !== 0);
+            }
+            for (let index = 0; index < 8; index += 1) {
+              setFunction(size - 1 - index, 8, ((formatBits >>> index) & 1) !== 0);
+            }
+            for (let index = 8; index < 15; index += 1) {
+              setFunction(8, size - 15 + index, ((formatBits >>> index) & 1) !== 0);
+            }
+            setFunction(8, size - 8, true);
+          }
+          setFormat();
+
+          function maskBit(row, column) {
+            if (mask === 0) return (row + column) % 2 === 0;
+            if (mask === 1) return row % 2 === 0;
+            if (mask === 2) return column % 3 === 0;
+            if (mask === 3) return (row + column) % 3 === 0;
+            if (mask === 4) return (Math.floor(row / 2) + Math.floor(column / 3)) % 2 === 0;
+            if (mask === 5) return (row * column) % 2 + (row * column) % 3 === 0;
+            if (mask === 6) return ((row * column) % 2 + (row * column) % 3) % 2 === 0;
+            return ((row + column) % 2 + (row * column) % 3) % 2 === 0;
+          }
+          let bitIndex = 0;
+          let upward = true;
+          for (let right = size - 1; right >= 1; right -= 2) {
+            if (right === 6) right = 5;
+            for (let vertical = 0; vertical < size; vertical += 1) {
+              const row = upward ? size - 1 - vertical : vertical;
+              for (let offset = 0; offset < 2; offset += 1) {
+                const column = right - offset;
+                if (!reserved[row][column]) {
+                  const bit = bitIndex < codewords.length * 8
+                    ? ((codewords[bitIndex >>> 3] >>> (7 - (bitIndex & 7))) & 1) !== 0
+                    : false;
+                  matrix[row][column] = bit !== maskBit(row, column);
+                  bitIndex += 1;
+                }
+              }
+            }
+            upward = !upward;
+          }
+          return matrix;
+        }
+
+        function penalty(matrix) {
+          let score = 0;
+          function linePenalty(line) {
+            let lineScore = 0;
+            let runColor = line[0];
+            let runLength = 1;
+            let sequence = line[0] ? "1" : "0";
+            for (let index = 1; index < line.length; index += 1) {
+              const value = line[index];
+              sequence += value ? "1" : "0";
+              if (value === runColor) {
+                runLength += 1;
+                if (runLength === 5) lineScore += 3;
+                else if (runLength > 5) lineScore += 1;
+              } else {
+                runColor = value;
+                runLength = 1;
+              }
+            }
+            for (let index = 0; index <= sequence.length - 11; index += 1) {
+              const pattern = sequence.slice(index, index + 11);
+              if (pattern === "10111010000" || pattern === "00001011101") lineScore += 40;
+            }
+            return lineScore;
+          }
+          matrix.forEach(function (row) { score += linePenalty(row); });
+          for (let column = 0; column < size; column += 1) {
+            score += linePenalty(matrix.map(function (row) { return row[column]; }));
+          }
+          for (let row = 0; row < size - 1; row += 1) {
+            for (let column = 0; column < size - 1; column += 1) {
+              const value = matrix[row][column];
+              if (matrix[row][column + 1] === value && matrix[row + 1][column] === value &&
+                  matrix[row + 1][column + 1] === value) score += 3;
+            }
+          }
+          const darkCount = matrix.reduce(function (total, row) {
+            return total + row.filter(Boolean).length;
+          }, 0);
+          score += Math.floor(Math.abs(darkCount * 100 / (size * size) - 50) / 5) * 10;
+          return score;
+        }
+
+        let bestMatrix = null;
+        let bestScore = Infinity;
+        for (let mask = 0; mask < 8; mask += 1) {
+          const matrix = buildMatrix(mask);
+          const score = penalty(matrix);
+          if (score < bestScore) {
+            bestScore = score;
+            bestMatrix = matrix;
+          }
+        }
+        return bestMatrix;
+      }
+
+      function drawQrCode(token) {
+        const matrix = encodeQrVersion1L(token);
+        const canvas = $("#userQrCanvas");
+        const context = canvas.getContext("2d");
+        const moduleSize = 10;
+        const quietZone = 4;
+        const extent = (matrix.length + quietZone * 2) * moduleSize;
+        canvas.width = extent;
+        canvas.height = extent;
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, extent, extent);
+        context.fillStyle = "#17231b";
+        matrix.forEach(function (row, y) {
+          row.forEach(function (dark, x) {
+            if (dark) context.fillRect((x + quietZone) * moduleSize, (y + quietZone) * moduleSize, moduleSize, moduleSize);
+          });
+        });
+      }
+
+      function openUserQrDialog(name, token) {
+        if (!QR_TOKEN_PATTERN.test(token || "")) throw new Error("El código QR de esta cuenta no es válido.");
+        displayedQrName = name;
+        displayedQrToken = token;
+        $("#userQrTitle").textContent = "Código QR de autorización";
+        $("#userQrCopy").textContent = "Usuario: " + name;
+        $("#userQrTokenText").textContent = token;
+        drawQrCode(token);
+        $("#userQrDialog").showModal();
+      }
+
+      function ensureAccountQrToken() {
+        const account = readAccount();
+        if (!account) throw new Error("No se encontró la cuenta administradora.");
+        if (!QR_TOKEN_PATTERN.test(account.qrToken || "")) {
+          account.qrToken = createQrToken();
+          localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+        }
+        return account.qrToken;
+      }
+
+      function findQrOwner(token) {
+        if (!QR_TOKEN_PATTERN.test(String(token || ""))) return null;
+        const account = readAccount();
+        if (account && account.qrToken === token) return { name: account.name, token: token };
+        const user = readUsers().find(function (item) { return item.qrToken === token; });
+        return user ? { name: user.name, token: token } : null;
+      }
+
+      function acceptMovementQr(token) {
+        const owner = findQrOwner(token);
+        if (!owner) {
+          $("#qrScannerStatus").textContent = "Este QR no pertenece a un usuario registrado. Intenta con otro código.";
+          return false;
+        }
+        movementQrAuthorization = owner;
+        $("#movementQrStatus").textContent = "Movimiento autorizado por " + owner.name + " mediante código QR.";
+        $("#movementQrStatus").style.color = "var(--green-dark)";
+        updateMovementPasswordField();
+        return true;
+      }
+
+      function stopQrScanner() {
+        if (qrScannerTimer !== null) window.clearTimeout(qrScannerTimer);
+        qrScannerTimer = null;
+        if (qrScannerStream) {
+          qrScannerStream.getTracks().forEach(function (track) { track.stop(); });
+        }
+        qrScannerStream = null;
+        qrScannerDetector = null;
+        $("#qrScannerVideo").srcObject = null;
+      }
+
+      async function scanQrVideoFrame() {
+        if (!qrScannerStream || !qrScannerDetector) return;
+        try {
+          const codes = await qrScannerDetector.detect($("#qrScannerVideo"));
+          if (codes.length && acceptMovementQr(codes[0].rawValue)) {
+            stopQrScanner();
+            $("#qrScannerDialog").close();
+            return;
+          }
+        } catch (error) {
+          $("#qrScannerStatus").textContent = "No se pudo leer el QR. Mantén el código enfocado e inténtalo de nuevo.";
+        }
+        if (qrScannerStream) qrScannerTimer = window.setTimeout(scanQrVideoFrame, 250);
+      }
+
+      async function startQrScanner() {
+        $("#qrScannerStatus").textContent = "Solicitando acceso a la cámara…";
+        $("#qrScannerManual").hidden = true;
+        $("#manualQrToken").value = "";
+        $("#qrScannerVideo").hidden = false;
+        $("#qrScannerDialog").showModal();
+        if (!window.BarcodeDetector) {
+          $("#qrScannerVideo").hidden = true;
+          $("#qrScannerManual").hidden = false;
+          $("#qrScannerStatus").textContent = "Este navegador no incluye lector QR integrado. Escanea el código con otro lector y escribe aquí el texto leído.";
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          $("#qrScannerVideo").hidden = true;
+          $("#qrScannerManual").hidden = false;
+          $("#qrScannerStatus").textContent = "La cámara requiere localhost o HTTPS. Escanea el código con otro lector y escribe aquí el texto leído.";
+          return;
+        }
+        try {
+          const formats = await window.BarcodeDetector.getSupportedFormats();
+          if (formats.indexOf("qr_code") === -1) throw new Error("Este navegador no admite lectura de códigos QR.");
+          qrScannerDetector = new window.BarcodeDetector({ formats: ["qr_code"] });
+          qrScannerStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+            audio: false
+          });
+          $("#qrScannerVideo").srcObject = qrScannerStream;
+          await $("#qrScannerVideo").play();
+          $("#qrScannerStatus").textContent = "Apunta la cámara al código QR del usuario.";
+          scanQrVideoFrame();
+        } catch (error) {
+          stopQrScanner();
+          $("#qrScannerVideo").hidden = true;
+          $("#qrScannerManual").hidden = false;
+          $("#qrScannerStatus").textContent = "No se pudo iniciar el escáner: " + error.message +
+            ". Revisa los permisos de cámara o usa «Leer imagen QR».";
+        }
+      }
+
+      async function scanQrImage(file) {
+        if (!file) return;
+        if (!window.BarcodeDetector || !window.createImageBitmap) {
+          return showFormError($("#movementError"), "Este navegador no puede leer imágenes QR. Usa «Escanear QR» y escribe el texto que lea otro escáner.");
+        }
+        try {
+          const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+          const bitmap = await window.createImageBitmap(file);
+          let codes;
+          try {
+            codes = await detector.detect(bitmap);
+          } finally {
+            bitmap.close();
+          }
+          if (!codes.length || !acceptMovementQr(codes[0].rawValue)) {
+            return showFormError($("#movementError"), "No se encontró un QR de autorización válido en la imagen.");
+          }
+          showToast("Autorización QR aceptada: " + movementQrAuthorization.name + ".");
+        } catch (error) {
+          showFormError($("#movementError"), "No se pudo leer la imagen QR: " + error.message);
+        } finally {
+          $("#qrImageInput").value = "";
+        }
+      }
+
       async function deriveSecurityHash(key, salt) {
         if (!window.crypto || !window.crypto.subtle || !window.crypto.getRandomValues) {
           throw new Error("Este navegador no permite proteger la clave. Abre la aplicación en un navegador actualizado.");
@@ -1431,6 +1850,39 @@
         button.addEventListener("click", function () { switchView(button.dataset.view); });
       });
       $("#addUserButton").addEventListener("click", function () { openUserDialog(null); });
+      $("#scanMovementQrButton").addEventListener("click", startQrScanner);
+      $("#selectQrImageButton").addEventListener("click", function () {
+        if (!window.BarcodeDetector || !window.createImageBitmap) return startQrScanner();
+        $("#qrImageInput").click();
+      });
+      $("#qrImageInput").addEventListener("change", function () {
+        scanQrImage($("#qrImageInput").files[0]);
+      });
+      $("#verifyManualQrButton").addEventListener("click", function () {
+        const token = $("#manualQrToken").value.trim().toUpperCase();
+        if (!acceptMovementQr(token)) {
+          $("#qrScannerStatus").textContent = "Código no válido o usuario no registrado. Revisa el texto e inténtalo de nuevo.";
+          return;
+        }
+        stopQrScanner();
+        $("#qrScannerDialog").close();
+        showToast("Autorización QR aceptada: " + movementQrAuthorization.name + ".");
+      });
+      $("#qrScannerDialog").addEventListener("cancel", stopQrScanner);
+      $("#adminQrButton").addEventListener("click", function () {
+        if (!isAdministrator()) return;
+        try {
+          openUserQrDialog(loggedUser.name, ensureAccountQrToken());
+        } catch (error) {
+          showToast("No se pudo crear el QR: " + error.message);
+        }
+      });
+      $("#downloadUserQrButton").addEventListener("click", function () {
+        const link = document.createElement("a");
+        link.download = "codigo-qr-" + displayedQrName.replace(/[^a-z0-9_-]/gi, "-") + ".png";
+        link.href = $("#userQrCanvas").toDataURL("image/png");
+        link.click();
+      });
       $("#userForm").addEventListener("submit", async function (event) {
         event.preventDefault();
         if (!isAdministrator()) return;
@@ -1462,7 +1914,7 @@
             if (!existing) return showFormError(errorBox, "No se encontró el usuario que intentas editar.");
             updatedUser = Object.assign({}, existing, { permissions: permissions });
           } else {
-            updatedUser = { name: name, permissions: permissions };
+            updatedUser = { name: name, permissions: permissions, qrToken: createQrToken() };
           }
           if (!previousName || password) {
             const salt = window.crypto.getRandomValues(new Uint8Array(16));
@@ -1488,6 +1940,18 @@
         const users = readUsers();
         const user = users.find(function (item) { return item.name === button.dataset.user; });
         if (!user) return;
+        if (button.dataset.userAction === "qr") {
+          try {
+            if (!QR_TOKEN_PATTERN.test(user.qrToken || "")) {
+              user.qrToken = createQrToken();
+              localStorage.setItem(USERS_KEY, JSON.stringify(users));
+            }
+            openUserQrDialog(user.name, user.qrToken);
+          } catch (error) {
+            showToast("No se pudo crear el QR: " + error.message);
+          }
+          return;
+        }
         if (button.dataset.userAction === "edit") {
           openUserDialog(user);
           return;
@@ -1615,6 +2079,7 @@
         button.addEventListener("click", function () {
           const dialog = $("#" + button.dataset.close);
           if (dialog.id === "securityDialog") pendingProtectedAction = null;
+          if (dialog.id === "qrScannerDialog") stopQrScanner();
           dialog.close();
         });
       });
@@ -1734,6 +2199,9 @@
         if (button.dataset.action === "movement") {
           $("#movementForm").reset();
           $("#movementError").classList.remove("visible");
+          movementQrAuthorization = null;
+          $("#movementQrStatus").textContent = "También puedes autorizar con la clave de seguridad.";
+          $("#movementQrStatus").style.color = "";
           $("#movementProductId").value = product.id;
           updateMovementUnitFields(product);
           updateMovementPasswordField();
@@ -1757,6 +2225,22 @@
         event.preventDefault();
         const errorBox = $("#movementError");
         errorBox.classList.remove("visible");
+        if (movementQrAuthorization) {
+          try {
+            const currentOwner = findQrOwner(movementQrAuthorization.token);
+            if (!currentOwner || currentOwner.name !== movementQrAuthorization.name) {
+              movementQrAuthorization = null;
+              $("#movementQrStatus").textContent = "El código QR dejó de ser válido; escanea uno activo o usa la contraseña.";
+              $("#movementQrStatus").style.color = "";
+              updateMovementPasswordField();
+              return showFormError(errorBox, "El QR fue revocado o ya no pertenece a un usuario activo. Escanéalo de nuevo.");
+            }
+            await saveMovement(currentOwner.name, "qr");
+          } catch (error) {
+            showFormError(errorBox, "No se pudo validar la autorización QR: " + error.message);
+          }
+          return;
+        }
         let settings;
         try {
           settings = readSecuritySettings(SECURITY_KEY);
@@ -1776,7 +2260,7 @@
         } catch (error) {
           return showFormError(errorBox, "No se pudo validar la contraseña. " + error.message);
         }
-        await saveMovement();
+        await saveMovement(loggedUser ? loggedUser.name : "No identificado", "password");
       });
 
       $("#movementQuantity").addEventListener("input", function () {
@@ -1796,7 +2280,7 @@
         if (product) updateMovementUnitFields(product);
       });
 
-      async function saveMovement() {
+      async function saveMovement(authorizedBy, authorizationMethod) {
         const errorBox = $("#movementError");
         errorBox.classList.remove("visible");
         const product = products.find(function (item) { return item.id === $("#movementProductId").value; });
@@ -1940,6 +2424,9 @@
           materialUnit: tracksMaterialAmounts ? product.materialUnit : "",
           materialAmounts: materialAmounts,
           note: $("#movementNote").value.trim(),
+          performedBy: loggedUser ? loggedUser.name : "No identificado",
+          authorizedBy: authorizedBy || (loggedUser ? loggedUser.name : "No identificado"),
+          authorizationMethod: authorizationMethod || "password",
           date: new Date().toISOString()
         };
         products = products.map(function (item) { return item.id === product.id ? updated : item; });
