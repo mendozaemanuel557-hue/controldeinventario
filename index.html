@@ -199,6 +199,14 @@
       </div>
       <h1 class="login-title" id="loginTitle">Iniciar sesión</h1>
       <p class="login-copy" id="loginCopy">Ingresa tus datos para abrir el inventario.</p>
+      <form id="serverAccessForm" hidden>
+        <div class="form-field">
+          <label for="serverAccessCode">Código de acceso al servidor *</label>
+          <input class="field-control" id="serverAccessCode" type="password" minlength="32" maxlength="128" required autocomplete="off" placeholder="Ingresa el código mostrado en el servidor">
+        </div>
+        <div class="form-error" id="serverAccessError" role="alert"></div>
+        <div class="dialog-actions"><button class="button button-primary" type="submit">Conectar al servidor</button></div>
+      </form>
       <form id="loginForm">
         <div class="form-field" id="loginNameField">
           <label for="loginName">Nombre de usuario *</label>
@@ -507,6 +515,7 @@
       const ACCOUNT_KEY = "bodega-clara-account-v1";
       const USERS_KEY = "bodega-clara-users-v1";
       const SESSION_KEY = "bodega-clara-session-v1";
+      const SERVER_ACCESS_SESSION_KEY = "bodega-clara-server-access-v1";
       const PERSISTED_STORAGE_KEYS = [
         STORAGE_KEY, HISTORY_KEY, CATALOG_LINES_KEY, SECURITY_KEY,
         DELETE_SECURITY_KEY, ACCOUNT_KEY, USERS_KEY
@@ -543,6 +552,7 @@
       let displayedQrToken = "";
       let serverSyncTimer = null;
       let serverSyncQueue = Promise.resolve();
+      let serverRevision = 0;
       let originalLocalStorageSetItem = localStorage.setItem.bind(localStorage);
       let originalLocalStorageRemoveItem = localStorage.removeItem.bind(localStorage);
       let serverHasData = false;
@@ -648,6 +658,8 @@
       function showLoginScreen() {
         $("#appShell").hidden = true;
         $("#loginScreen").hidden = false;
+        $("#loginForm").hidden = false;
+        $("#serverAccessForm").hidden = true;
         const account = readAccount();
         const setup = account === null;
         $("#loginTitle").textContent = setup ? "Crear inicio de sesión" : "Iniciar sesión";
@@ -1382,10 +1394,11 @@
         }
 
         async function sendPersistedStorage(data) {
+          const accessKey = sessionStorage.getItem(SERVER_ACCESS_SESSION_KEY) || "";
           const response = await fetch("/api/data", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ data: data })
+            headers: { "Content-Type": "application/json", "X-Server-Key": accessKey },
+            body: JSON.stringify({ data: data, revision: serverRevision })
           });
           if (!response.ok) {
             let message = "Respuesta del servidor " + response.status + ".";
@@ -1396,6 +1409,7 @@
             throw new Error(message);
           }
           const result = await response.json();
+          serverRevision = result.revision;
           serverHasData = Object.keys(data).length > 0;
           $("#importBackupButton").hidden = serverHasData;
           return result;
@@ -1416,7 +1430,16 @@
         }
 
         async function initializeServerStorage() {
-          const response = await fetch("/api/data", { cache: "no-store" });
+          const accessKey = sessionStorage.getItem(SERVER_ACCESS_SESSION_KEY) || "";
+          const response = await fetch("/api/data", {
+            cache: "no-store",
+            headers: { "X-Server-Key": accessKey }
+          });
+          if (response.status === 401) {
+            const error = new Error("Se requiere el código de acceso del servidor.");
+            error.status = 401;
+            throw error;
+          }
           if (!response.ok) {
             let message = "El servidor respondió con HTTP " + response.status + ".";
             if ((response.headers.get("Content-Type") || "").includes("application/json")) {
@@ -1429,6 +1452,10 @@
           if (!result || typeof result.data !== "object" || !result.data) {
             throw new Error("No se pudo leer el almacenamiento del servidor.");
           }
+          if (!Number.isSafeInteger(result.revision) || result.revision < 0) {
+            throw new Error("El servidor devolvió una revisión de datos inválida.");
+          }
+          serverRevision = result.revision;
           serverHasData = Boolean(result.hasData);
           if (serverHasData) {
             PERSISTED_STORAGE_KEYS.forEach(function (key) {
@@ -1976,6 +2003,31 @@
         sessionStorage.removeItem(SESSION_KEY);
         loggedUser = null;
         showLoginScreen();
+      });
+      $("#serverAccessForm").addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const errorBox = $("#serverAccessError");
+        errorBox.classList.remove("visible");
+        const accessKey = $("#serverAccessCode").value.trim();
+        if (accessKey.length < 32) return showFormError(errorBox, "El código de acceso no es válido.");
+        try {
+          const response = await fetch("/api/data", {
+            cache: "no-store",
+            headers: { "X-Server-Key": accessKey }
+          });
+          if (!response.ok) {
+            let message = "No se pudo conectar al servidor.";
+            if ((response.headers.get("Content-Type") || "").includes("application/json")) {
+              const result = await response.json();
+              if (result.error) message = result.error;
+            }
+            throw new Error(message);
+          }
+          sessionStorage.setItem(SERVER_ACCESS_SESSION_KEY, accessKey);
+          window.location.reload();
+        } catch (error) {
+          showFormError(errorBox, error.message);
+        }
       });
       $("#loginForm").addEventListener("submit", async function (event) {
         event.preventDefault();
@@ -2678,6 +2730,16 @@
         $("#loginFullBackupButton").hidden = true;
       } catch (error) {
         showLoginScreen();
+        if (error.status === 401) {
+          $("#loginTitle").textContent = "Acceso al servidor";
+          $("#loginCopy").textContent = "Ingresa el código de acceso mostrado en la ventana de PowerShell donde se ejecuta el servidor.";
+          $("#loginForm").hidden = true;
+          $("#serverAccessForm").hidden = false;
+          $("#loginFullBackupButton").hidden = true;
+          $("#importBackupButton").hidden = true;
+          $("#serverAccessCode").focus();
+          return;
+        }
         $("#loginTitle").textContent = "Servidor no disponible";
         $("#loginCopy").textContent = "Inicia el servidor con «py server.py» y abre http://127.0.0.1:8000/. Error: " + error.message;
         $("#loginSubmit").disabled = true;
