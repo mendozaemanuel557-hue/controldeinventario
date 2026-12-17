@@ -284,7 +284,7 @@
       <div class="panel-head">
         <div><h2 class="panel-title" id="inventoryTitle">Productos</h2><p class="panel-subtitle">Consulta y administra las existencias de tu bodega.</p></div>
       </div>
-      <div class="filters">
+      <div class="filters" id="productFilters">
         <div class="search-wrap">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
           <input class="field-control" id="searchInput" type="search" placeholder="Buscar por producto, presentación o ubicación" aria-label="Buscar productos">
@@ -298,19 +298,21 @@
         <div class="catalog-heading"><div><h3 id="catalogTitle">Líneas de productos</h3><p id="catalogHint">Elige una línea para consultar sus productos y sublíneas.</p></div><button class="button button-quiet" id="addLineButton" type="button">+ Agregar línea</button></div>
         <div class="catalog-cards" id="catalogCards"></div>
       </div>
-      <div class="table-scroll" id="tableWrap">
-        <table>
-          <thead><tr><th>Producto</th><th>Presentación</th><th>Ubicación</th><th>Existencias</th><th>Estado</th><th style="text-align:right">Acciones</th></tr></thead>
-          <tbody id="productRows"></tbody>
-        </table>
+      <div id="productResults" hidden>
+        <div class="table-scroll" id="tableWrap">
+          <table>
+            <thead><tr><th>Producto</th><th>Presentación</th><th>Ubicación</th><th>Existencias</th><th>Estado</th><th style="text-align:right">Acciones</th></tr></thead>
+            <tbody id="productRows"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/></svg></div>
+          <p class="empty-title" id="emptyTitle">Aún no tienes productos</p>
+          <p class="empty-copy" id="emptyCopy">Agrega el primer producto para comenzar a controlar tus existencias.</p>
+          <button class="button button-secondary" id="emptyAddButton" type="button">Agregar producto</button>
+        </div>
+        <div class="panel-foot"><span id="resultsLabel">0 productos</span><span>Los cambios se guardan en este navegador.</span></div>
       </div>
-      <div class="empty-state" id="emptyState">
-        <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/></svg></div>
-        <p class="empty-title" id="emptyTitle">Aún no tienes productos</p>
-        <p class="empty-copy" id="emptyCopy">Agrega el primer producto para comenzar a controlar tus existencias.</p>
-        <button class="button button-secondary" id="emptyAddButton" type="button">Agregar producto</button>
-      </div>
-      <div class="panel-foot"><span id="resultsLabel">0 productos</span><span>Los cambios se guardan en este navegador.</span></div>
     </section>
     <section class="panel history-panel" id="movementView" aria-labelledby="movementHistoryTitle">
       <div class="panel-head">
@@ -490,6 +492,7 @@
       let loggedUser = null;
       let selectedCatalogLine = null;
       let selectedCatalogSubline = null;
+      let selectedCatalogColor = null;
 
       function readAccount() {
         const stored = localStorage.getItem(ACCOUNT_KEY);
@@ -661,6 +664,10 @@
         return String(product.productSubline || "General").trim();
       }
 
+      function productCatalogColor(product) {
+        return String(product.presentation || product.sku || "Sin color").trim();
+      }
+
       function readCatalogLines() {
         const stored = localStorage.getItem(CATALOG_LINES_KEY);
         const lines = stored === null ? ["Telas", "Viniles"] : JSON.parse(stored);
@@ -718,15 +725,11 @@
         });
         if (!selectedCatalogSubline) {
           $("#catalogTitle").textContent = selectedCatalogLine;
-          $("#catalogHint").textContent = "Elige una sublínea para filtrar los productos, o consulta toda la línea.";
+          $("#catalogHint").textContent = "Elige una sublínea para ver sus colores.";
           const sublines = Array.from(new Set(lineProducts.map(function (product) {
             return productCatalogSubline(product);
           }).filter(Boolean))).sort(function (first, second) { return first.localeCompare(second, "es"); });
-          cards.innerHTML = '<button class="catalog-card" type="button" data-catalog-action="all-in-line">' +
-            '<span class="catalog-card-title">Todos los productos</span>' +
-            '<span class="catalog-card-count">' + lineProducts.length.toLocaleString("es") +
-            (lineProducts.length === 1 ? " producto" : " productos") + '</span></button>' +
-            sublines.map(function (subline) {
+          cards.innerHTML = sublines.map(function (subline) {
               const count = lineProducts.filter(function (product) {
                 return normalizedCatalogName(productCatalogSubline(product)) === normalizedCatalogName(subline);
               }).length;
@@ -735,12 +738,42 @@
                 '<span class="catalog-card-count">' + count.toLocaleString("es") + (count === 1 ? " producto" : " productos") + '</span></button>';
             }).join("");
         } else {
-          const sublineCrumb = document.createElement("span");
+          const sublineCrumb = document.createElement("button");
+          sublineCrumb.className = "catalog-crumb";
+          sublineCrumb.type = "button";
+          sublineCrumb.dataset.catalogAction = "subline";
           sublineCrumb.textContent = selectedCatalogSubline;
           breadcrumb.appendChild(sublineCrumb);
-          $("#catalogTitle").textContent = selectedCatalogSubline;
-          $("#catalogHint").textContent = "Productos de " + selectedCatalogLine + " · " + selectedCatalogSubline + ".";
-          cards.innerHTML = "";
+          const sublineProducts = lineProducts.filter(function (product) {
+            return normalizedCatalogName(productCatalogSubline(product)) === normalizedCatalogName(selectedCatalogSubline);
+          });
+          const colors = Array.from(new Set(sublineProducts.map(productCatalogColor)))
+            .sort(function (first, second) { return first.localeCompare(second, "es"); });
+          if (selectedCatalogColor && !colors.some(function (color) {
+            return normalizedCatalogName(color) === normalizedCatalogName(selectedCatalogColor);
+          })) selectedCatalogColor = null;
+          if (selectedCatalogColor) {
+            const colorCrumb = document.createElement("button");
+            colorCrumb.className = "catalog-crumb";
+            colorCrumb.type = "button";
+            colorCrumb.dataset.catalogAction = "colors";
+            colorCrumb.textContent = selectedCatalogColor;
+            breadcrumb.appendChild(colorCrumb);
+          }
+          $("#catalogTitle").textContent = "Colores de " + selectedCatalogSubline;
+          $("#catalogHint").textContent = selectedCatalogColor
+            ? "Productos " + selectedCatalogColor + " de " + selectedCatalogLine + " · " + selectedCatalogSubline + "."
+            : "Elige un color para ver sus productos.";
+          cards.innerHTML = colors.map(function (color) {
+            const count = sublineProducts.filter(function (product) {
+              return normalizedCatalogName(productCatalogColor(product)) === normalizedCatalogName(color);
+            }).length;
+            const active = selectedCatalogColor &&
+              normalizedCatalogName(selectedCatalogColor) === normalizedCatalogName(color);
+            return '<button class="catalog-card' + (active ? ' active' : '') + '" type="button" data-catalog-color="' + escapeHtml(color) + '">' +
+              '<span class="catalog-card-title">' + escapeHtml(color) + '</span>' +
+              '<span class="catalog-card-count">' + count.toLocaleString("es") + (count === 1 ? " producto" : " productos") + '</span></button>';
+          }).join("");
         }
       }
 
@@ -970,7 +1003,9 @@
           const matchesCatalog = (!selectedCatalogLine ||
             normalizedCatalogName(productLine) === normalizedCatalogName(selectedCatalogLine)) &&
             (!selectedCatalogSubline ||
-              normalizedCatalogName(productSubline) === normalizedCatalogName(selectedCatalogSubline));
+              normalizedCatalogName(productSubline) === normalizedCatalogName(selectedCatalogSubline)) &&
+            (!selectedCatalogColor ||
+              normalizedCatalogName(productCatalogColor(product)) === normalizedCatalogName(selectedCatalogColor));
           const matchesQuery = [product.name, product.presentation || product.sku || "", product.location, product.category || "",
             productLine, productSubline,
             productUnit(product), inventory ? inventory.rollMeters.join(", ") : "",
@@ -1030,6 +1065,8 @@
         const noProductsInSelectedLine = selectedCatalogLine && !products.some(function (product) {
           return normalizedCatalogName(productCatalogLine(product)) === normalizedCatalogName(selectedCatalogLine);
         });
+        const showingProducts = Boolean(selectedCatalogLine && selectedCatalogSubline && selectedCatalogColor);
+        $("#productResults").hidden = !showingProducts;
         $("#tableWrap").hidden = filtered.length === 0;
         $("#emptyState").classList.toggle("visible", filtered.length === 0);
         $("#emptyTitle").textContent = noProducts
@@ -1171,6 +1208,7 @@
           ? productCatalogLine(product)
           : (selectedCatalogLine || "Telas");
         $("#productSubline").value = product ? productCatalogSubline(product) : (selectedCatalogSubline || "");
+        if (!product && selectedCatalogColor) $("#productPresentation").value = selectedCatalogColor;
         hasManualMaterialUnit = Boolean(product && product.materialUnit);
         if (product) {
           $("#productName").value = product.name;
@@ -1501,20 +1539,29 @@
       $("#catalogCards").addEventListener("click", function (event) {
         const lineButton = event.target.closest("[data-catalog-line]");
         const sublineButton = event.target.closest("[data-catalog-subline]");
+        const colorButton = event.target.closest("[data-catalog-color]");
         const actionButton = event.target.closest("[data-catalog-action]");
         const addLineButton = event.target.closest("#catalogAddLineButton");
         if (lineButton) {
           selectedCatalogLine = lineButton.dataset.catalogLine;
           selectedCatalogSubline = null;
+          selectedCatalogColor = null;
         } else if (sublineButton) {
           selectedCatalogSubline = sublineButton.dataset.catalogSubline;
+          selectedCatalogColor = null;
+        } else if (colorButton) {
+          selectedCatalogColor = colorButton.dataset.catalogColor;
         } else if (actionButton && actionButton.dataset.catalogAction === "all") {
           selectedCatalogLine = null;
           selectedCatalogSubline = null;
+          selectedCatalogColor = null;
         } else if (actionButton && actionButton.dataset.catalogAction === "line") {
           selectedCatalogSubline = null;
-        } else if (actionButton && actionButton.dataset.catalogAction === "all-in-line") {
-          selectedCatalogSubline = null;
+          selectedCatalogColor = null;
+        } else if (actionButton && actionButton.dataset.catalogAction === "subline") {
+          selectedCatalogColor = null;
+        } else if (actionButton && actionButton.dataset.catalogAction === "colors") {
+          selectedCatalogColor = null;
         } else if (addLineButton) {
           openLineDialog();
           return;
@@ -1529,8 +1576,14 @@
         if (button.dataset.catalogAction === "all") {
           selectedCatalogLine = null;
           selectedCatalogSubline = null;
-        } else {
+          selectedCatalogColor = null;
+        } else if (button.dataset.catalogAction === "line") {
           selectedCatalogSubline = null;
+          selectedCatalogColor = null;
+        } else if (button.dataset.catalogAction === "subline") {
+          selectedCatalogColor = null;
+        } else if (button.dataset.catalogAction === "colors") {
+          selectedCatalogColor = null;
         }
         render();
       });
@@ -1549,6 +1602,7 @@
           localStorage.setItem(CATALOG_LINES_KEY, JSON.stringify(lines));
           selectedCatalogLine = name;
           selectedCatalogSubline = null;
+          selectedCatalogColor = null;
           $("#lineDialog").close();
           render();
           showToast("Línea agregada: " + name + ".");
