@@ -98,6 +98,9 @@
     .catalog-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
     .catalog-card { min-height: 74px; border: 1px solid var(--line); border-radius: 11px; background: white; padding: 13px 14px; color: var(--ink); text-align: left; }
     .catalog-card:hover { border-color: #9cbea7; background: #fbfdfb; }
+    .catalog-card.active { border-color: var(--green); background: var(--green-soft); }
+    .catalog-add-card { display: grid; min-height: 74px; place-items: center; border: 1px dashed #b9c9bd; border-radius: 11px; background: #fbfdfb; padding: 13px; color: var(--green-dark); font-size: 12px; font-weight: 750; }
+    .catalog-add-card:hover { border-color: var(--green); background: var(--green-soft); }
     .catalog-card-title { display: block; font-size: 12px; font-weight: 750; }
     .catalog-card-count { display: block; margin-top: 5px; color: var(--muted); font-size: 10px; }
     .table-scroll { overflow-x: auto; }
@@ -292,7 +295,7 @@
       </div>
       <div class="catalog-navigation" id="catalogNavigation">
         <div class="catalog-breadcrumb" id="catalogBreadcrumb" hidden></div>
-        <div class="catalog-heading"><div><h3 id="catalogTitle">Líneas de productos</h3><p id="catalogHint">Elige una línea para ver sus sublíneas.</p></div></div>
+        <div class="catalog-heading"><div><h3 id="catalogTitle">Líneas de productos</h3><p id="catalogHint">Elige una línea para consultar sus productos y sublíneas.</p></div><button class="button button-quiet" id="addLineButton" type="button">+ Agregar línea</button></div>
         <div class="catalog-cards" id="catalogCards"></div>
       </div>
       <div class="table-scroll" id="tableWrap">
@@ -441,6 +444,17 @@
       <div class="dialog-actions"><button class="button button-secondary" type="button" data-close="userDialog">Cancelar</button><button class="button button-primary" type="submit" id="saveUserButton">Guardar usuario</button></div>
     </form>
   </dialog>
+  <dialog id="lineDialog" aria-labelledby="lineDialogTitle">
+    <div class="dialog-head">
+      <div><h2 class="dialog-title" id="lineDialogTitle">Agregar línea</h2><p class="dialog-copy">Crea una categoría para organizar los productos de tu bodega.</p></div>
+      <button class="close-button" type="button" data-close="lineDialog" aria-label="Cerrar">×</button>
+    </div>
+    <form class="dialog-form" id="lineForm">
+      <div class="form-field"><label for="newLineName">Nombre de la línea *</label><input class="field-control" id="newLineName" maxlength="50" required placeholder="Ej. Accesorios"></div>
+      <div class="form-error" id="lineError" role="alert"></div>
+      <div class="dialog-actions"><button class="button button-secondary" type="button" data-close="lineDialog">Cancelar</button><button class="button button-primary" type="submit">Guardar línea</button></div>
+    </form>
+  </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -448,6 +462,7 @@
       "use strict";
       const STORAGE_KEY = "bodega-clara-inventory-v1";
       const HISTORY_KEY = "bodega-clara-movements-v1";
+      const CATALOG_LINES_KEY = "bodega-clara-catalog-lines-v1";
       const SECURITY_KEY = "bodega-clara-security-v1";
       const DELETE_SECURITY_KEY = "bodega-clara-delete-security-v1";
       const ACCOUNT_KEY = "bodega-clara-account-v1";
@@ -473,6 +488,8 @@
       let activeView = "overview";
       let hasManualMaterialUnit = false;
       let loggedUser = null;
+      let selectedCatalogLine = null;
+      let selectedCatalogSubline = null;
 
       function readAccount() {
         const stored = localStorage.getItem(ACCOUNT_KEY);
@@ -626,6 +643,105 @@
       function saveData() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
         localStorage.setItem(HISTORY_KEY, JSON.stringify(movements));
+      }
+
+      function normalizedCatalogName(value) {
+        return String(value || "").trim().toLocaleLowerCase("es");
+      }
+
+      function productCatalogLine(product) {
+        if (product.productLine || product.category) return String(product.productLine || product.category).trim();
+        const name = normalizedCatalogName(product.name);
+        if (/^telas?\b/.test(name)) return "Telas";
+        if (/^vinil(es)?\b/.test(name)) return "Viniles";
+        return "Sin clasificar";
+      }
+
+      function productCatalogSubline(product) {
+        return String(product.productSubline || "General").trim();
+      }
+
+      function readCatalogLines() {
+        const stored = localStorage.getItem(CATALOG_LINES_KEY);
+        const lines = stored === null ? ["Telas", "Viniles"] : JSON.parse(stored);
+        if (!Array.isArray(lines) || lines.some(function (line) {
+          return typeof line !== "string" || !line.trim();
+        })) throw new Error("Las líneas de productos guardadas tienen un formato inválido.");
+        products.forEach(function (product) {
+          const line = productCatalogLine(product);
+          if (line && !lines.some(function (item) { return normalizedCatalogName(item) === normalizedCatalogName(line); })) {
+            lines.push(line.trim());
+          }
+        });
+        return lines;
+      }
+
+      function renderCatalog() {
+        const lines = readCatalogLines();
+        const breadcrumb = $("#catalogBreadcrumb");
+        const cards = $("#catalogCards");
+        breadcrumb.innerHTML = "";
+        breadcrumb.hidden = !selectedCatalogLine;
+
+        if (!selectedCatalogLine) {
+          $("#catalogTitle").textContent = "Líneas de productos";
+          $("#catalogHint").textContent = "Elige una línea para consultar sus productos y sublíneas.";
+          cards.innerHTML = lines.map(function (line) {
+            const count = products.filter(function (product) {
+              return normalizedCatalogName(productCatalogLine(product)) === normalizedCatalogName(line);
+            }).length;
+            return '<button class="catalog-card" type="button" data-catalog-line="' + escapeHtml(line) + '">' +
+              '<span class="catalog-card-title">' + escapeHtml(line) + '</span>' +
+              '<span class="catalog-card-count">' + count.toLocaleString("es") + (count === 1 ? " producto" : " productos") + '</span></button>';
+          }).join("") + '<button class="catalog-add-card" id="catalogAddLineButton" type="button">+ Agregar línea</button>';
+          return;
+        }
+
+        const allLinesCrumb = document.createElement("button");
+        allLinesCrumb.className = "catalog-crumb";
+        allLinesCrumb.type = "button";
+        allLinesCrumb.dataset.catalogAction = "all";
+        allLinesCrumb.textContent = "Todas las líneas";
+        breadcrumb.appendChild(allLinesCrumb);
+        const separator = document.createElement("span");
+        separator.textContent = "›";
+        breadcrumb.appendChild(separator);
+        const lineCrumb = document.createElement("button");
+        lineCrumb.className = "catalog-crumb";
+        lineCrumb.type = "button";
+        lineCrumb.dataset.catalogAction = "line";
+        lineCrumb.textContent = selectedCatalogLine;
+        breadcrumb.appendChild(lineCrumb);
+
+        const lineProducts = products.filter(function (product) {
+          return normalizedCatalogName(productCatalogLine(product)) === normalizedCatalogName(selectedCatalogLine);
+        });
+        if (!selectedCatalogSubline) {
+          $("#catalogTitle").textContent = selectedCatalogLine;
+          $("#catalogHint").textContent = "Elige una sublínea para filtrar los productos, o consulta toda la línea.";
+          const sublines = Array.from(new Set(lineProducts.map(function (product) {
+            return productCatalogSubline(product);
+          }).filter(Boolean))).sort(function (first, second) { return first.localeCompare(second, "es"); });
+          cards.innerHTML = '<button class="catalog-card" type="button" data-catalog-action="all-in-line">' +
+            '<span class="catalog-card-title">Todos los productos</span>' +
+            '<span class="catalog-card-count">' + lineProducts.length.toLocaleString("es") +
+            (lineProducts.length === 1 ? " producto" : " productos") + '</span></button>' +
+            sublines.map(function (subline) {
+              const count = lineProducts.filter(function (product) {
+                return normalizedCatalogName(productCatalogSubline(product)) === normalizedCatalogName(subline);
+              }).length;
+              return '<button class="catalog-card" type="button" data-catalog-subline="' + escapeHtml(subline) + '">' +
+                '<span class="catalog-card-title">' + escapeHtml(subline) + '</span>' +
+                '<span class="catalog-card-count">' + count.toLocaleString("es") + (count === 1 ? " producto" : " productos") + '</span></button>';
+            }).join("");
+        } else {
+          const sublineCrumb = document.createElement("span");
+          sublineCrumb.textContent = selectedCatalogSubline;
+          breadcrumb.appendChild(sublineCrumb);
+          $("#catalogTitle").textContent = selectedCatalogSubline;
+          $("#catalogHint").textContent = "Productos de " + selectedCatalogLine + " · " + selectedCatalogSubline + ".";
+          cards.innerHTML = "";
+        }
       }
 
       function showToast(message) {
@@ -845,10 +961,18 @@
       function render() {
         const query = $("#searchInput").value.trim().toLocaleLowerCase("es");
         const filter = $("#stockFilter").value;
+        renderCatalog();
         const filtered = products.filter(function (product) {
           const inventory = productUnit(product) === "rollos" &&
             (!product.materialUnit || product.materialUnit === "metros") ? getRollInventory(product) : null;
+          const productLine = productCatalogLine(product);
+          const productSubline = productCatalogSubline(product);
+          const matchesCatalog = (!selectedCatalogLine ||
+            normalizedCatalogName(productLine) === normalizedCatalogName(selectedCatalogLine)) &&
+            (!selectedCatalogSubline ||
+              normalizedCatalogName(productSubline) === normalizedCatalogName(selectedCatalogSubline));
           const matchesQuery = [product.name, product.presentation || product.sku || "", product.location, product.category || "",
+            productLine, productSubline,
             productUnit(product), inventory ? inventory.rollMeters.join(", ") : "",
             Array.isArray(product.materialAmounts) ? product.materialAmounts.join(", ") : ""]
             .some(function (value) { return value.toLocaleLowerCase("es").includes(query); });
@@ -857,7 +981,7 @@
             (filter === "low" && product.quantity > 0 && product.quantity <= product.minimum) ||
             (filter === "empty" && product.quantity === 0) ||
             (filter === "ok" && product.quantity > product.minimum);
-          return matchesQuery && matchesFilter && Boolean(status);
+          return matchesCatalog && matchesQuery && matchesFilter && Boolean(status);
         });
 
         $("#productCount").textContent = products.length.toLocaleString("es");
@@ -903,13 +1027,22 @@
         }).join("");
 
         const noProducts = products.length === 0;
+        const noProductsInSelectedLine = selectedCatalogLine && !products.some(function (product) {
+          return normalizedCatalogName(productCatalogLine(product)) === normalizedCatalogName(selectedCatalogLine);
+        });
         $("#tableWrap").hidden = filtered.length === 0;
         $("#emptyState").classList.toggle("visible", filtered.length === 0);
-        $("#emptyTitle").textContent = noProducts ? "Aún no tienes productos" : "No encontramos productos";
-        $("#emptyCopy").textContent = noProducts
+        $("#emptyTitle").textContent = noProducts
+          ? "Aún no tienes productos"
+          : noProductsInSelectedLine
+            ? "Aún no hay productos en " + selectedCatalogLine
+            : "No encontramos productos";
+        $("#emptyCopy").textContent = (noProducts || noProductsInSelectedLine) && selectedCatalogLine
+          ? "Agrega un producto a esta línea para comenzar a controlar sus existencias."
+          : noProducts
           ? "Agrega el primer producto para comenzar a controlar tus existencias."
           : "Prueba con otro término de búsqueda o cambia el filtro de stock.";
-        $("#emptyAddButton").hidden = !noProducts;
+        $("#emptyAddButton").hidden = false;
         renderMovementHistory();
       }
 
@@ -1034,6 +1167,10 @@
         $("#productUnit").value = "rollos";
         $("#materialUnit").value = "metros";
         $("#materialAmounts").value = "";
+        $("#productLine").value = product
+          ? productCatalogLine(product)
+          : (selectedCatalogLine || "Telas");
+        $("#productSubline").value = product ? productCatalogSubline(product) : (selectedCatalogSubline || "");
         hasManualMaterialUnit = Boolean(product && product.materialUnit);
         if (product) {
           $("#productName").value = product.name;
@@ -1056,6 +1193,13 @@
         updateProductUnitFields();
         $("#productDialog").showModal();
         $("#productName").focus();
+      }
+
+      function openLineDialog() {
+        $("#lineForm").reset();
+        $("#lineError").classList.remove("visible");
+        $("#lineDialog").showModal();
+        $("#newLineName").focus();
       }
 
       function showFormError(element, message) {
@@ -1083,6 +1227,8 @@
           return product && typeof product.id === "string" && typeof product.name === "string" &&
             (typeof product.presentation === "string" || typeof product.sku === "string") &&
             (product.category === undefined || typeof product.category === "string") && typeof product.location === "string" &&
+            (product.productLine === undefined || typeof product.productLine === "string") &&
+            (product.productSubline === undefined || typeof product.productSubline === "string") &&
             Number.isSafeInteger(product.quantity) && product.quantity >= 0 &&
               Number.isSafeInteger(product.minimum) && product.minimum >= 0 && validPiecesPerUnit &&
               validMaterialAmounts && validWholeMaterialAmounts &&
@@ -1351,6 +1497,65 @@
       });
       $("#searchInput").addEventListener("input", render);
       $("#stockFilter").addEventListener("change", render);
+      $("#addLineButton").addEventListener("click", openLineDialog);
+      $("#catalogCards").addEventListener("click", function (event) {
+        const lineButton = event.target.closest("[data-catalog-line]");
+        const sublineButton = event.target.closest("[data-catalog-subline]");
+        const actionButton = event.target.closest("[data-catalog-action]");
+        const addLineButton = event.target.closest("#catalogAddLineButton");
+        if (lineButton) {
+          selectedCatalogLine = lineButton.dataset.catalogLine;
+          selectedCatalogSubline = null;
+        } else if (sublineButton) {
+          selectedCatalogSubline = sublineButton.dataset.catalogSubline;
+        } else if (actionButton && actionButton.dataset.catalogAction === "all") {
+          selectedCatalogLine = null;
+          selectedCatalogSubline = null;
+        } else if (actionButton && actionButton.dataset.catalogAction === "line") {
+          selectedCatalogSubline = null;
+        } else if (actionButton && actionButton.dataset.catalogAction === "all-in-line") {
+          selectedCatalogSubline = null;
+        } else if (addLineButton) {
+          openLineDialog();
+          return;
+        } else {
+          return;
+        }
+        render();
+      });
+      $("#catalogBreadcrumb").addEventListener("click", function (event) {
+        const button = event.target.closest("[data-catalog-action]");
+        if (!button) return;
+        if (button.dataset.catalogAction === "all") {
+          selectedCatalogLine = null;
+          selectedCatalogSubline = null;
+        } else {
+          selectedCatalogSubline = null;
+        }
+        render();
+      });
+      $("#lineForm").addEventListener("submit", function (event) {
+        event.preventDefault();
+        const errorBox = $("#lineError");
+        errorBox.classList.remove("visible");
+        const name = $("#newLineName").value.trim();
+        if (!name) return showFormError(errorBox, "Escribe el nombre de la línea.");
+        try {
+          const lines = readCatalogLines();
+          if (lines.some(function (line) { return normalizedCatalogName(line) === normalizedCatalogName(name); })) {
+            return showFormError(errorBox, "Ya existe una línea con ese nombre.");
+          }
+          lines.push(name);
+          localStorage.setItem(CATALOG_LINES_KEY, JSON.stringify(lines));
+          selectedCatalogLine = name;
+          selectedCatalogSubline = null;
+          $("#lineDialog").close();
+          render();
+          showToast("Línea agregada: " + name + ".");
+        } catch (error) {
+          showFormError(errorBox, "No se pudo guardar la línea: " + error.message);
+        }
+      });
 
       document.querySelectorAll("[data-close]").forEach(function (button) {
         button.addEventListener("click", function () {
@@ -1366,6 +1571,8 @@
         errorBox.classList.remove("visible");
         const editingId = $("#editingId").value;
         const name = $("#productName").value.trim();
+        const productLine = $("#productLine").value.trim();
+        const productSubline = $("#productSubline").value.trim();
         const presentation = $("#productPresentation").value.trim();
         const unit = getSelectedProductUnit();
         const location = $("#productLocation").value.trim();
@@ -1388,7 +1595,9 @@
           ? enteredMaterialAmounts
           : (unchangedLegacyMaterialAmounts ? enteredMaterialAmounts : expandMaterialAmounts(enteredMaterialAmounts, quantity));
 
-        if (!name || !presentation || !location) return showFormError(errorBox, "Completa todos los campos obligatorios.");
+        if (!name || !productLine || !productSubline || !presentation || !location) {
+          return showFormError(errorBox, "Completa el producto, la línea, la sublínea, la presentación y la ubicación.");
+        }
         if (!unit) return showFormError(errorBox, "Selecciona o escribe una unidad de medida.");
         if (!Number.isSafeInteger(quantity) || quantity < 0 || !Number.isSafeInteger(minimum) || minimum < 0) {
           return showFormError(errorBox, "La cantidad y el stock mínimo deben ser números enteros iguales o mayores que cero.");
@@ -1423,6 +1632,8 @@
           name: name,
           presentation: presentation,
           category: existing ? (existing.category || "") : "",
+          productLine: productLine,
+          productSubline: productSubline,
           unit: unit,
           materialUnit: materialUnit,
           materialAmounts: materialAmounts,
