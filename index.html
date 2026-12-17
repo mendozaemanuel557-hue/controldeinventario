@@ -39,6 +39,8 @@
     .login-copy { margin: 0 0 21px; color: var(--muted); font-size: 12px; line-height: 1.55; }
     .login-card .form-field + .form-field { margin-top: 14px; }
     .login-card .dialog-actions { margin-top: 20px; }
+    .login-migration-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .server-sync-status { color: var(--muted); font-size: 11px; }
     .login-card .dialog-actions .button { width: 100%; }
     .user-badge { max-width: 180px; overflow: hidden; color: #647168; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
     .permission-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -169,6 +171,7 @@
       .today { display: none; }
       .header-actions { gap: 8px; }
       .header-actions .button { min-height: 36px; padding: 0 9px; font-size: 11px; }
+      .server-sync-status { display: none; }
       .intro { align-items: flex-start; flex-direction: column; }
       .intro .button { width: 100%; }
       .stats { grid-template-columns: 1fr 1fr; }
@@ -212,6 +215,11 @@
         <div class="form-error" id="loginError" role="alert"></div>
         <div class="dialog-actions"><button class="button button-primary" id="loginSubmit" type="submit">Ingresar</button></div>
       </form>
+      <div class="login-migration-actions">
+        <button class="button button-secondary" id="loginFullBackupButton" type="button" hidden>Exportar datos para migrar</button>
+        <button class="button button-secondary" id="importBackupButton" type="button" hidden>Importar respaldo completo</button>
+        <input id="importBackupFile" type="file" accept="application/json,.json" hidden>
+      </div>
     </div>
   </section>
 
@@ -226,6 +234,7 @@
       <div class="header-actions">
         <div class="today" id="today"></div>
         <div class="user-badge" id="loggedUserName"></div>
+        <div class="server-sync-status" id="serverSyncStatus" role="status" aria-live="polite">Conectando al servidor…</div>
         <button class="button button-secondary" id="exportBackupButton" type="button">Descargar respaldo</button>
         <button class="button button-secondary" id="logoutButton" type="button">Cerrar sesión</button>
       </div>
@@ -488,7 +497,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
-    (function () {
+    (async function () {
       "use strict";
       const STORAGE_KEY = "bodega-clara-inventory-v1";
       const HISTORY_KEY = "bodega-clara-movements-v1";
@@ -498,6 +507,10 @@
       const ACCOUNT_KEY = "bodega-clara-account-v1";
       const USERS_KEY = "bodega-clara-users-v1";
       const SESSION_KEY = "bodega-clara-session-v1";
+      const PERSISTED_STORAGE_KEYS = [
+        STORAGE_KEY, HISTORY_KEY, CATALOG_LINES_KEY, SECURITY_KEY,
+        DELETE_SECURITY_KEY, ACCOUNT_KEY, USERS_KEY
+      ];
       const SECURITY_ITERATIONS = 180000;
       const QR_TOKEN_PATTERN = /^INV-[A-Z2-7]{20}$/;
       const INVENTORY_VIEWS = ["overview", "entries", "exits", "investment"];
@@ -528,6 +541,11 @@
       let qrScannerDetector = null;
       let displayedQrName = "";
       let displayedQrToken = "";
+      let serverSyncTimer = null;
+      let serverSyncQueue = Promise.resolve();
+      let originalLocalStorageSetItem = localStorage.setItem.bind(localStorage);
+      let originalLocalStorageRemoveItem = localStorage.removeItem.bind(localStorage);
+      let serverHasData = false;
 
       function readAccount() {
         const stored = localStorage.getItem(ACCOUNT_KEY);
@@ -1348,6 +1366,152 @@
         }
       }
 
+        function readPersistedStorage() {
+          const data = {};
+          PERSISTED_STORAGE_KEYS.forEach(function (key) {
+            const value = localStorage.getItem(key);
+            if (value !== null) data[key] = value;
+          });
+          return data;
+        }
+
+        function setServerSyncStatus(message, failed) {
+          const status = $("#serverSyncStatus");
+          status.textContent = message;
+          status.style.color = failed ? "var(--red)" : "";
+        }
+
+        async function sendPersistedStorage(data) {
+          const response = await fetch("/api/data", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ data: data })
+          });
+          if (!response.ok) {
+            let message = "Respuesta del servidor " + response.status + ".";
+            if ((response.headers.get("Content-Type") || "").includes("application/json")) {
+              const errorResult = await response.json();
+              if (errorResult.error) message = errorResult.error;
+            }
+            throw new Error(message);
+          }
+          const result = await response.json();
+          serverHasData = Object.keys(data).length > 0;
+          $("#importBackupButton").hidden = serverHasData;
+          return result;
+        }
+
+        function scheduleServerSync() {
+          setServerSyncStatus("Cambios pendientes…", false);
+          window.clearTimeout(serverSyncTimer);
+          serverSyncTimer = window.setTimeout(function () {
+            serverSyncQueue = serverSyncQueue.then(function () {
+              return sendPersistedStorage(readPersistedStorage());
+            }).then(function () {
+              setServerSyncStatus("Guardado en el servidor", false);
+            }).catch(function (error) {
+              setServerSyncStatus("Error al guardar: " + error.message, true);
+            });
+          }, 250);
+        }
+
+        async function initializeServerStorage() {
+          const response = await fetch("/api/data", { cache: "no-store" });
+          if (!response.ok) {
+            let message = "El servidor respondió con HTTP " + response.status + ".";
+            if ((response.headers.get("Content-Type") || "").includes("application/json")) {
+              const errorResult = await response.json();
+              if (errorResult.error) message = errorResult.error;
+            }
+            throw new Error(message);
+          }
+          const result = await response.json();
+          if (!result || typeof result.data !== "object" || !result.data) {
+            throw new Error("No se pudo leer el almacenamiento del servidor.");
+          }
+          serverHasData = Boolean(result.hasData);
+          if (serverHasData) {
+            PERSISTED_STORAGE_KEYS.forEach(function (key) {
+              if (Object.prototype.hasOwnProperty.call(result.data, key)) {
+                originalLocalStorageSetItem(key, result.data[key]);
+              } else {
+                originalLocalStorageRemoveItem(key);
+              }
+            });
+          } else {
+            const localData = readPersistedStorage();
+            if (Object.keys(localData).length) {
+              await sendPersistedStorage(localData);
+              serverHasData = true;
+            }
+          }
+
+          localStorage.setItem = function (key, value) {
+            originalLocalStorageSetItem(key, value);
+            if (PERSISTED_STORAGE_KEYS.indexOf(String(key)) !== -1) scheduleServerSync();
+          };
+          localStorage.removeItem = function (key) {
+            originalLocalStorageRemoveItem(key);
+            if (PERSISTED_STORAGE_KEYS.indexOf(String(key)) !== -1) scheduleServerSync();
+          };
+          $("#importBackupButton").hidden = serverHasData;
+          setServerSyncStatus("Conectado al servidor", false);
+        }
+
+        function downloadFullBackup() {
+          try {
+            const backup = {
+              version: 2,
+              exportedAt: new Date().toISOString(),
+              applicationData: readPersistedStorage()
+            };
+            const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "respaldo-completo-inventario-" + new Date().toISOString().slice(0, 10) + ".json";
+            link.click();
+            window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            showToast("Respaldo completo descargado. Guárdalo de forma segura: contiene cuentas y códigos QR.");
+          } catch (error) {
+            showToast("No se pudo crear el respaldo completo: " + error.message);
+          }
+        }
+
+        async function importFullBackup(file) {
+          if (!file || serverHasData) return;
+          try {
+            const backup = JSON.parse(await file.text());
+            const data = backup && backup.version === 2 ? backup.applicationData : null;
+            if (!data || typeof data !== "object" || Array.isArray(data) ||
+                Object.keys(data).some(function (key) {
+                  return PERSISTED_STORAGE_KEYS.indexOf(key) === -1 || typeof data[key] !== "string";
+                })) {
+              throw new Error("El archivo no contiene un respaldo completo compatible.");
+            }
+            Object.keys(data).forEach(function (key) { JSON.parse(data[key]); });
+            const account = JSON.parse(data[ACCOUNT_KEY] || "null");
+            const importedProducts = JSON.parse(data[STORAGE_KEY] || "[]");
+            const importedMovements = JSON.parse(data[HISTORY_KEY] || "[]");
+            if (!account || typeof account.name !== "string" ||
+                typeof account.salt !== "string" || typeof account.hash !== "string" ||
+                !validateLegacyProducts(importedProducts) || !Array.isArray(importedMovements)) {
+              throw new Error("El respaldo no contiene una cuenta o inventario válidos.");
+            }
+            await sendPersistedStorage(data);
+            PERSISTED_STORAGE_KEYS.forEach(function (key) {
+              if (Object.prototype.hasOwnProperty.call(data, key)) {
+                originalLocalStorageSetItem(key, data[key]);
+              } else {
+                originalLocalStorageRemoveItem(key);
+              }
+            });
+            window.location.reload();
+          } catch (error) {
+            showToast("No se pudo importar el respaldo: " + error.message);
+          }
+        }
+
       function bytesToHex(bytes) {
         return Array.from(new Uint8Array(bytes)).map(function (byte) {
           return byte.toString(16).padStart(2, "0");
@@ -1798,6 +1962,16 @@
       $("#addProductButton").addEventListener("click", function () { openProductDialog(null); });
       $("#emptyAddButton").addEventListener("click", function () { openProductDialog(null); });
       $("#exportBackupButton").addEventListener("click", downloadLocalBackup);
+      $("#loginFullBackupButton").addEventListener("click", function () {
+        if (window.confirm("El respaldo completo incluye usuarios, hashes de contraseñas y códigos QR. Guárdalo de forma segura. ¿Continuar?")) {
+          downloadFullBackup();
+        }
+      });
+      $("#importBackupButton").addEventListener("click", function () { $("#importBackupFile").click(); });
+      $("#importBackupFile").addEventListener("change", function () {
+        importFullBackup($("#importBackupFile").files[0]);
+        $("#importBackupFile").value = "";
+      });
       $("#logoutButton").addEventListener("click", function () {
         sessionStorage.removeItem(SESSION_KEY);
         loggedUser = null;
@@ -2498,6 +2672,22 @@
         $("#securityDialog").close();
         if (callback) await callback();
       });
+
+      try {
+        await initializeServerStorage();
+        $("#loginFullBackupButton").hidden = true;
+      } catch (error) {
+        showLoginScreen();
+        $("#loginTitle").textContent = "Servidor no disponible";
+        $("#loginCopy").textContent = "Inicia el servidor con «py server.py» y abre http://127.0.0.1:8000/. Error: " + error.message;
+        $("#loginSubmit").disabled = true;
+        $("#loginName").disabled = true;
+        $("#loginPassword").disabled = true;
+        $("#loginPasswordConfirm").disabled = true;
+        $("#loginFullBackupButton").hidden = false;
+        $("#importBackupButton").hidden = true;
+        return;
+      }
 
       try {
         products = readStoredArray(STORAGE_KEY);
