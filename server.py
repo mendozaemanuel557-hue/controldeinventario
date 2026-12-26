@@ -141,13 +141,6 @@ class InventoryHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def is_private_client(self):
-        try:
-            address = ipaddress.ip_address(self.client_address[0])
-        except ValueError:
-            return False
-        return address.is_private or address.is_loopback
-
     def has_access_key(self):
         supplied_key = self.headers.get("X-Server-Key", "")
         return (
@@ -157,9 +150,6 @@ class InventoryHandler(SimpleHTTPRequestHandler):
         )
 
     def authorize_api_request(self):
-        if not self.is_private_client():
-            self.send_json(403, {"error": "Solo se permite el acceso desde una red privada."})
-            return False
         if not self.has_access_key():
             self.send_json(401, {"error": "Ingresa el código de acceso del servidor."})
             return False
@@ -183,9 +173,6 @@ class InventoryHandler(SimpleHTTPRequestHandler):
             })
             return
         if self.path in ("/", "/index.html"):
-            if not self.is_private_client():
-                self.send_error(403, "Solo se permite el acceso desde una red privada.")
-                return
             return super().do_GET()
         self.send_error(404, "Ruta no encontrada")
 
